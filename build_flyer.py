@@ -1,185 +1,192 @@
 from pathlib import Path
 
-from PIL import Image
-from reportlab.lib.colors import HexColor, white
+from PIL import Image, ImageDraw, ImageFont, ImageOps
+from reportlab.lib.units import mm
 from reportlab.lib.utils import ImageReader
-from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 
 
-FLYER_DIR = Path(__file__).resolve().parent
-OUT = FLYER_DIR / "hanna_kozak_flyer_A5_print.pdf"
-QR_IMAGE = FLYER_DIR / "assets" / "booking_qr.png"
-LOGO_IMAGE = FLYER_DIR.parent / "favicon" / "android-chrome-192x192.png"
-PORTRAIT_IMAGE = FLYER_DIR / "assets" / "site-specialist.avif"
+ROOT = Path(__file__).resolve().parent
+ASSETS = ROOT / "assets"
+OUTPUT_PDF = ROOT / "hanna_kozak_flyer_A5_print_4.pdf"
+FRONT_PNG = ROOT / "side1_front.png"
+BACK_PNG = ROOT / "side2_back.png"
+BACKGROUND_PHOTO = ASSETS / "content_4cd57e_extra.jpg"
+QR_IMAGE = ASSETS / "booking_qr.png"
+
+# A5 portrait at 300 dpi (rounded to whole pixels).
+WIDTH, HEIGHT, DPI = 1748, 2480, 300
+SAFE = 82  # 6.95 mm from each trim edge.
+
+CREAM = "#F7F4EC"
+GREEN = "#0C2B22"
+GREEN_LIGHT = "#214238"
+GOLD = "#C5A059"
+TEXT = "#1A1A1A"
+MUTED = "#665F56"
+WHITE = "#FFFEFB"
+PALE_GOLD = "#E8DCC5"
+BORDER = "#DDD3C3"
+
 FONT_DIR = Path(r"C:\Windows\Fonts")
-
-pdfmetrics.registerFont(TTFont("Georgia", str(FONT_DIR / "georgia.ttf")))
-pdfmetrics.registerFont(TTFont("Georgia-Bold", str(FONT_DIR / "georgiab.ttf")))
-pdfmetrics.registerFont(TTFont("Georgia-Italic", str(FONT_DIR / "georgiai.ttf")))
-pdfmetrics.registerFont(TTFont("Segoe", str(FONT_DIR / "segoeui.ttf")))
-pdfmetrics.registerFont(TTFont("Segoe-Bold", str(FONT_DIR / "segoeuib.ttf")))
-
-MM = 72 / 25.4
-BLEED = 3 * MM
-TRIM_W, TRIM_H = 148 * MM, 210 * MM
-PAGE_W, PAGE_H = TRIM_W + 2 * BLEED, TRIM_H + 2 * BLEED
-X0 = Y0 = BLEED
-
-GREEN = HexColor("#1F3A33")
-GREEN_SOFT = HexColor("#29483F")
-GOLD = HexColor("#C5A059")
-CREAM = HexColor("#FAF7F2")
-BLUSH_LIGHT = HexColor("#E8D5CE")
-TEXT = HexColor("#28251F")
-MUTED = HexColor("#5C544D")
-TABLE_HEAD = HexColor("#EAE3D7")
-ROW_BORDER = HexColor("#E8DFD3")
+FONTS = {
+    "serif": FONT_DIR / "georgia.ttf",
+    "serif_bold": FONT_DIR / "georgiab.ttf",
+    "serif_italic": FONT_DIR / "georgiai.ttf",
+    "sans": FONT_DIR / "segoeui.ttf",
+    "sans_bold": FONT_DIR / "segoeuib.ttf",
+}
 
 
-def text(c, x, y, value, font="Segoe", size=8, color=TEXT):
-    c.setFillColor(color)
-    c.setFont(font, size)
-    c.drawString(x, y, value)
+def font(name: str, pixels: int) -> ImageFont.FreeTypeFont:
+    return ImageFont.truetype(str(FONTS[name]), pixels)
 
 
-def centered(c, x, y, value, font="Segoe", size=8, color=TEXT):
-    c.setFillColor(color)
-    c.setFont(font, size)
-    c.drawCentredString(x, y, value)
+def rounded_card(draw, box, fill=WHITE, outline=BORDER, radius=28, width=2):
+    draw.rounded_rectangle(box, radius=radius, fill=fill, outline=outline, width=width)
 
 
-def right(c, x, y, value, font="Segoe", size=8, color=TEXT):
-    c.setFillColor(color)
-    c.setFont(font, size)
-    c.drawRightString(x, y, value)
+def draw_fitted(draw, xy, value, font_name, max_size, min_size, max_width, fill, anchor=None):
+    for size in range(max_size, min_size - 1, -1):
+        chosen = font(font_name, size)
+        if draw.textbbox((0, 0), value, font=chosen)[2] <= max_width:
+            draw.text(xy, value, font=chosen, fill=fill, anchor=anchor)
+            return chosen
+    raise ValueError(f"Text does not fit: {value}")
 
 
-def crop_marks(c):
-    c.saveState()
-    c.setStrokeColor(HexColor("#333333"))
-    c.setLineWidth(0.35)
-    for x in (X0, X0 + TRIM_W):
-        for y in (Y0, Y0 + TRIM_H):
-            sx = 1 if x == X0 else -1
-            sy = 1 if y == Y0 else -1
-            c.line(x + sx * 0.7 * MM, y, x + sx * 2.5 * MM, y)
-            c.line(x, y + sy * 0.7 * MM, x, y + sy * 2.5 * MM)
-    c.restoreState()
-
-
-def page_base(c, color=CREAM):
-    c.setFillColor(color)
-    c.rect(0, 0, PAGE_W, PAGE_H, stroke=0, fill=1)
-
-
-def draw_header(c, left):
-    header_h = 27 * MM
-    c.setFillColor(GREEN)
-    c.rect(0, PAGE_H - header_h, PAGE_W, header_h, stroke=0, fill=1)
-
-    logo_size = 14 * MM
-    logo_y = PAGE_H - BLEED - 18.5 * MM
-    with Image.open(LOGO_IMAGE) as logo:
-        c.drawImage(
-            ImageReader(logo.convert("RGBA")),
-            left,
-            logo_y,
-            width=logo_size,
-            height=logo_size,
-            mask="auto",
-        )
-
-    name_x = left + logo_size + 4 * MM
-    text(c, name_x, logo_y + 8 * MM, "ANNA KOZAK", "Georgia-Bold", 11.5, white)
-    text(c, name_x, logo_y + 2.8 * MM, "• ЕЛЕКТРОЕПИЛАЦИЯ", "Segoe-Bold", 7.3, BLUSH_LIGHT)
-
-
-def draw_cover_photo(c, image_path, x, y, width, height, radius=2.5 * MM):
-    with Image.open(image_path) as image:
-        image = image.convert("RGB")
-        image_w, image_h = image.size
-        image_aspect = image_w / image_h
-        box_aspect = width / height
-        if image_aspect > box_aspect:
-            draw_h = height
-            draw_w = draw_h * image_aspect
+def wrap_text(draw, value, typeface, max_width):
+    lines = []
+    line = ""
+    for word in value.split():
+        candidate = f"{line} {word}".strip()
+        if draw.textbbox((0, 0), candidate, font=typeface)[2] <= max_width:
+            line = candidate
         else:
-            draw_w = width
-            draw_h = draw_w / image_aspect
-        draw_x = x + (width - draw_w) / 2
-        draw_y = y + (height - draw_h) / 2
-
-        c.saveState()
-        clip = c.beginPath()
-        clip.roundRect(x, y, width, height, radius)
-        c.clipPath(clip, stroke=0, fill=0)
-        c.drawImage(ImageReader(image), draw_x, draw_y, width=draw_w, height=draw_h)
-        c.restoreState()
-        c.setStrokeColor(ROW_BORDER)
-        c.setLineWidth(0.7)
-        c.roundRect(x, y, width, height, radius, stroke=1, fill=0)
+            if line:
+                lines.append(line)
+            line = word
+    if line:
+        lines.append(line)
+    return lines
 
 
-def draw_promo_card(c, left, content_w, y):
-    height = 33 * MM
-    c.setFillColor(GREEN_SOFT)
-    c.setStrokeColor(GOLD)
-    c.setLineWidth(0.8)
-    c.roundRect(left, y, content_w, height, 2.7 * MM, stroke=1, fill=1)
-    text(c, left + 6 * MM, y + 21.5 * MM, "КОЛЕДНО НАМАЛЕНИЕ", "Segoe-Bold", 7.2, BLUSH_LIGHT)
-    text(c, left + 6 * MM, y + 7 * MM, "−20%", "Georgia-Bold", 21, white)
-    text(c, left + 33 * MM, y + 16 * MM, "От редовните цени на гърба", "Segoe-Bold", 8, white)
-    text(c, left + 33 * MM, y + 9 * MM, "Валидно до 31 декември", "Segoe", 7.2, BLUSH_LIGHT)
+def draw_brand(draw, dark=True):
+    fg = WHITE if dark else GREEN
+    secondary = PALE_GOLD if dark else MUTED
+    cx, cy, radius = SAFE + 73, 142, 65
+    draw.ellipse((cx - radius, cy - radius, cx + radius, cy + radius), outline=GOLD, width=4)
+    monogram = font("serif_italic", 68)
+    draw.text((cx, cy + 2), "AK", font=monogram, fill=WHITE if dark else GREEN, anchor="mm")
+    draw.text((SAFE + 184, 86), "ANNA KOZAK", font=font("serif_bold", 54), fill=fg)
+    draw.text((SAFE + 186, 166), "ЕЛЕКТРОЕПИЛАЦИЯ", font=font("sans_bold", 30), fill=secondary)
 
 
-def draw_front(c, left, right_edge):
-    page_base(c)
-    content_w = right_edge - left
-    draw_header(c, left)
+def make_front():
+    image = Image.new("RGB", (WIDTH, HEIGHT), CREAM)
+    draw = ImageDraw.Draw(image)
 
-    photo_w = 49 * MM
-    photo_h = 77 * MM
-    photo_x = right_edge - photo_w
-    photo_y = Y0 + 101 * MM
-    draw_cover_photo(c, PORTRAIT_IMAGE, photo_x, photo_y, photo_w, photo_h)
+    # Deep green brand header.
+    draw.rectangle((0, 0, WIDTH, 292), fill=GREEN)
+    draw_brand(draw, dark=True)
 
-    text(c, left, Y0 + 166 * MM, "Гладка кожа", "Georgia-Bold", 21, GREEN)
-    text(c, left, Y0 + 155 * MM, "завинаги.", "Georgia-Italic", 22, GOLD)
-    text(c, left, Y0 + 146.5 * MM, "Повече свобода всеки ден.", "Georgia-Bold", 9.2, GREEN)
-    text(c, left, Y0 + 135 * MM, "Електроепилация за всеки", "Segoe", 7.8, MUTED)
-    text(c, left, Y0 + 129.5 * MM, "цвят косъм, включително", "Segoe", 7.8, TEXT)
-    text(c, left, Y0 + 124 * MM, "светли и тънки косми.", "Segoe-Bold", 7.8, GREEN)
+    # A calm editorial headline with one supporting emotional line.
+    draw.text((SAFE, 365), "Гладка кожа", font=font("serif_bold", 112), fill=GREEN)
+    draw.text((SAFE, 490), "завинаги", font=font("serif_italic", 122), fill=GOLD)
+    draw.rounded_rectangle((SAFE, 652, SAFE + 126, 660), radius=4, fill=GOLD)
+    draw.text((SAFE, 690), "Повече свобода всеки ден.", font=font("serif_bold", 47), fill=GREEN)
 
-    sterile_y = Y0 + 82 * MM
-    c.setFillColor(white)
-    c.setStrokeColor(ROW_BORDER)
-    c.setLineWidth(0.55)
-    c.roundRect(left, sterile_y, content_w, 13 * MM, 2.2 * MM, stroke=1, fill=1)
-    c.setFillColor(GOLD)
-    c.circle(left + 5.2 * MM, sterile_y + 6.5 * MM, 1.4 * MM, stroke=0, fill=1)
-    text(c, left + 10 * MM, sterile_y + 7.7 * MM, "СТЕРИЛНОСТ", "Segoe-Bold", 6.5, GOLD)
-    text(c, left + 10 * MM, sterile_y + 3.2 * MM, "Стерилна еднократна игла и консумативи", "Segoe-Bold", 7.7, GREEN)
+    # Offer panel: show the amount first and clarify the price basis.
+    promo = (SAFE, 805, WIDTH - SAFE, 1060)
+    draw.rounded_rectangle(promo, radius=34, fill=GREEN_LIGHT, outline=GOLD, width=5)
+    draw.text((SAFE + 42, 818), "КОЛЕДНО НАМАЛЕНИЕ", font=font("sans_bold", 34), fill=PALE_GOLD)
+    draw.text((SAFE + 42, 866), "−20%", font=font("serif_bold", 112), fill=WHITE)
+    draw.text((SAFE + 495, 878), "на процедури", font=font("sans_bold", 48), fill=WHITE)
+    draw.text((SAFE + 495, 940), "до 31 януари", font=font("sans", 42), fill=PALE_GOLD)
 
-    consult_y = Y0 + 62 * MM
-    c.setFillColor(BLUSH_LIGHT)
-    c.roundRect(left, consult_y, content_w, 14 * MM, 2.2 * MM, stroke=0, fill=1)
-    centered(c, PAGE_W / 2, consult_y + 4.7 * MM, "БЕЗПЛАТНА КОНСУЛТАЦИЯ", "Georgia-Bold", 10, GREEN)
+    # Four concise benefit cards, arranged in an even 2 × 2 grid.
+    col_gap, row_gap = 30, 28
+    card_w = (WIDTH - 2 * SAFE - col_gap) // 2
+    card_h = 274
+    start_y = 1140
+    benefits = [
+        "Трайно третиране на космения фоликул",
+        "Подходяща за всеки цвят косъм: светли, тънки и сиви",
+        "Медицинска стерилност и еднократни стерилни сонди",
+        "Безплатна първоначална консултация",
+    ]
+    for index, value in enumerate(benefits):
+        row, col = divmod(index, 2)
+        x = SAFE + col * (card_w + col_gap)
+        y = start_y + row * (card_h + row_gap)
+        rounded_card(draw, (x, y, x + card_w, y + card_h), fill=WHITE, radius=28)
+        draw.ellipse((x + 30, y + 34, x + 72, y + 76), fill=PALE_GOLD)
+        draw.ellipse((x + 45, y + 49, x + 57, y + 61), fill=GOLD)
+        body = font("sans_bold", 39)
+        lines = wrap_text(draw, value, body, card_w - 130)
+        if len(lines) > 3:
+            body = font("sans_bold", 35)
+            lines = wrap_text(draw, value, body, card_w - 130)
+        line_height = 55
+        y_text = y + (card_h - len(lines) * line_height) // 2
+        for line in lines:
+            draw.text((x + 96, y_text), line, font=body, fill=GREEN)
+            y_text += line_height
 
-    draw_promo_card(c, left, content_w, Y0 + 18 * MM)
+    # Keep only the discount note and a clear turn-over cue on the front.
+    draw.line((SAFE + 260, 1990, WIDTH - SAFE - 260, 1990), fill=BORDER, width=3)
+    note = font("sans_bold", 37)
+    cue = font("sans", 35)
+    draw.text((WIDTH // 2, 2034), "Отстъпката важи от редовните цени", font=note, fill=GOLD, anchor="mt")
+    draw.text((WIDTH // 2, 2100), "Ценоразпис и записване — на гърба →", font=cue, fill=GREEN, anchor="mt")
+    image.save(FRONT_PNG, format="PNG", dpi=(DPI, DPI), optimize=True)
+    return image
 
-    crop_marks(c)
-    c.showPage()
+
+def faded_photo_background():
+    base = Image.new("RGBA", (WIDTH, HEIGHT), CREAM)
+    with Image.open(BACKGROUND_PHOTO) as source:
+        photo = ImageOps.fit(source.convert("RGB"), (WIDTH, HEIGHT), method=Image.Resampling.LANCZOS)
+    photo.putalpha(46)  # 18% opacity over the warm cream base.
+    return Image.alpha_composite(base, photo).convert("RGB")
 
 
-def draw_price_table(c, left, right_edge, y):
-    content_w = right_edge - left
-    head_h = 7.4 * MM
-    c.setFillColor(TABLE_HEAD)
-    c.roundRect(left, y - head_h, content_w, head_h, 1.4 * MM, stroke=0, fill=1)
-    text(c, left + 4 * MM, y - 4.8 * MM, "ВРЕМЕТРАЕНЕ", "Segoe-Bold", 7.1, GREEN)
-    right(c, right_edge - 4 * MM, y - 4.8 * MM, "ЦЕНА", "Segoe-Bold", 7.1, GREEN)
+def draw_dotted_leader(draw, x1, x2, y, color="#A79B88"):
+    if x2 <= x1:
+        return
+    dot_step = 14
+    for x in range(int(x1), int(x2), dot_step):
+        draw.ellipse((x, y, x + 3, y + 3), fill=color)
+
+
+def make_back():
+    image = faded_photo_background()
+    draw = ImageDraw.Draw(image, "RGBA")
+    draw.rectangle((0, 0, WIDTH, 260), fill=GREEN)
+    # Draw the monogram and wordmark directly on the same side.
+    draw_brand(ImageDraw.Draw(image), dark=True)
+
+    # Opaque cream reading panels preserve contrast over the faded photo.
+    panel_fill = (247, 244, 236, 238)
+    rounded_card(draw, (SAFE, 300, WIDTH - SAFE, 650), fill=panel_fill, radius=28)
+    draw.text((SAFE + 38, 322), "ЦЕНОРАЗПИС", font=font("serif_bold", 72), fill=GREEN)
+    draw.text(
+        (SAFE + 40, 422),
+        "Първите 15 мин — фиксирана цена, след това — поминутно (0,70 € / мин).",
+        font=font("sans", 35),
+        fill=TEXT,
+    )
+    draw.text((SAFE + 40, 478), "Минимална продължителност — 15 минути.", font=font("sans", 35), fill=TEXT)
+    draw.rounded_rectangle((SAFE + 34, 548, WIDTH - SAFE - 34, 625), radius=22, fill=GREEN)
+    draw.text((SAFE + 58, 564), "КОЛЕДНА ОТСТЪПКА  −20%  ДО 31 ЯНУАРИ", font=font("sans_bold", 35), fill=WHITE)
+
+    # Price list: consistent row heights and a right-aligned price column.
+    table_left, table_right = SAFE, WIDTH - SAFE
+    table_top = 700
+    head_h = 78
+    draw.rounded_rectangle((table_left, table_top, table_right, table_top + head_h), radius=18, fill=GREEN)
+    draw.text((table_left + 36, table_top + 15), "ПРОДЪЛЖИТЕЛНОСТ", font=font("sans_bold", 32), fill=WHITE)
+    draw.text((table_right - 40, table_top + 15), "ЦЕНА", font=font("sans_bold", 32), fill=WHITE, anchor="ra")
 
     prices = [
         ("15 минути (фиксирана цена)", "15 €"),
@@ -189,109 +196,85 @@ def draw_price_table(c, left, right_edge, y):
         ("3 часа", "126 €"),
         ("4 часа", "168 €"),
     ]
-    row_h = 7.5 * MM
-    row_y = y - head_h - row_h
+    row_h = 90
+    label_font = font("sans", 38)
+    price_font = font("sans_bold", 40)
     for index, (duration, price) in enumerate(prices):
-        if index % 2 == 0:
-            c.setFillColor(white)
-            c.setStrokeColor(ROW_BORDER)
-            c.setLineWidth(0.35)
-            c.roundRect(left, row_y, content_w, row_h, 1.2 * MM, stroke=1, fill=1)
-        text(c, left + 4 * MM, row_y + 2.1 * MM, duration, "Segoe", 8.3, TEXT)
-        right(c, right_edge - 4 * MM, row_y + 2.0 * MM, price, "Segoe-Bold", 8.8, GREEN)
-        row_y -= row_h
-    return row_y
+        top = table_top + head_h + index * row_h
+        bottom = top + row_h
+        fill = (255, 254, 251, 231) if index % 2 == 0 else (247, 244, 236, 224)
+        draw.rounded_rectangle((table_left, top + 3, table_right, bottom - 3), radius=15, fill=fill, outline=BORDER, width=2)
+        draw.text((table_left + 36, top + 20), duration, font=label_font, fill=TEXT)
+        label_w = draw.textbbox((0, 0), duration, font=label_font)[2]
+        price_w = draw.textbbox((0, 0), price, font=price_font)[2]
+        price_x = table_right - 38 - price_w
+        draw_dotted_leader(draw, table_left + 48 + label_w, price_x - 28, top + 45)
+        draw.text((table_right - 38, top + 19), price, font=price_font, fill=GREEN, anchor="ra")
 
-
-def draw_address_card(c, left, right_edge, y):
-    content_w = right_edge - left
-    height = 19 * MM
-    c.setFillColor(white)
-    c.setStrokeColor(ROW_BORDER)
-    c.setLineWidth(0.55)
-    c.roundRect(left, y, content_w, height, 2 * MM, stroke=1, fill=1)
-    text(c, left + 4 * MM, y + 13.5 * MM, "АДРЕС НА КАБИНЕТА", "Segoe-Bold", 6.5, GOLD)
-    text(c, left + 4 * MM, y + 8.2 * MM, "Самостоятелен кабинет в Amanicure Academy & Salon", "Segoe-Bold", 7.1, GREEN)
-    text(c, left + 4 * MM, y + 3.3 * MM, "ж.к. Младост 1А, ул. „Кръстю Раковски“ 510, 1729 София", "Segoe", 7.0, TEXT)
-
-
-def draw_contact_card(c, left, right_edge, y):
-    content_w = right_edge - left
-    height = 37 * MM
-    c.setFillColor(white)
-    c.setStrokeColor(ROW_BORDER)
-    c.setLineWidth(0.6)
-    c.roundRect(left, y, content_w, height, 2.5 * MM, stroke=1, fill=1)
-
-    text(c, left + 5 * MM, y + 29 * MM, "ОБАДЕТЕ СЕ ЗА БЕЗПЛАТНА КОНСУЛТАЦИЯ", "Segoe-Bold", 7.0, GREEN)
-    text(c, left + 5 * MM, y + 21.5 * MM, "0877 639 451", "Georgia-Bold", 11.5, GREEN)
-
-    qr_size = 24 * MM
-    qr_x = right_edge - 3.5 * MM - qr_size
-    c.setStrokeColor(ROW_BORDER)
-    c.setLineWidth(0.5)
-    c.line(left + 5 * MM, y + 17 * MM, qr_x - 4 * MM, y + 17 * MM)
-    text(c, left + 5 * MM, y + 10.5 * MM, "ЗАПАЗЕТЕ ЧАС ОНЛАЙН В STUDIO24", "Segoe-Bold", 7.0, GREEN)
-    text(c, left + 5 * MM, y + 4.7 * MM, "Сканирайте QR кода или посетете elektroepil.com", "Segoe", 6.5, MUTED)
-
-    qr_y = y + (height - qr_size) / 2
-    with Image.open(QR_IMAGE) as qr:
-        c.drawImage(
-            ImageReader(qr.convert("RGB")),
-            qr_x,
-            qr_y,
-            width=qr_size,
-            height=qr_size,
-            preserveAspectRatio=True,
-            anchor="c",
-        )
-
-
-def draw_back(c, left, right_edge):
-    page_base(c)
-    draw_header(c, left)
-
-    title_y = PAGE_H - 27 * MM - 10 * MM
-    text(c, left, title_y, "ЦЕНОРАЗПИС — ЕЛЕКТРОЕПИЛАЦИЯ", "Georgia-Bold", 13.8, GREEN)
-    text(c, left, title_y - 6.5 * MM, "Първите 15 мин — фиксирана цена, след това —", "Segoe", 7.7, MUTED)
-    text(c, left, title_y - 10.8 * MM, "поминутно (0,70 € / мин).", "Segoe", 7.7, MUTED)
-    text(c, left, title_y - 17.5 * MM, "Редовни цени • коледна отстъпка −20% до 31 януари", "Segoe-Bold", 7.1, GOLD)
-
-    table_bottom = draw_price_table(c, left, right_edge, title_y - 22 * MM)
-    text(
-        c,
-        left,
-        table_bottom - 3.4 * MM,
+    notes_y = table_top + head_h + len(prices) * row_h + 18
+    draw.text(
+        (SAFE + 6, notes_y),
         "*Часовете са ориентировъчни за удобство; отчитането е поминутно.",
-        "Segoe",
-        6.4,
-        MUTED,
+        font=font("sans", 28),
+        fill=MUTED,
+    )
+    draw.text(
+        (SAFE + 6, notes_y + 44),
+        "Стерилна еднократна игла и консумативи са включени в цената.",
+        font=font("sans", 28),
+        fill=MUTED,
     )
 
-    draw_address_card(c, left, right_edge, Y0 + 61 * MM)
-    draw_contact_card(c, left, right_edge, Y0 + 16 * MM)
+    # Address and booking area.
+    address_y = 1530
+    rounded_card(draw, (SAFE, address_y, WIDTH - SAFE, address_y + 218), fill=panel_fill, radius=26)
+    draw.text((SAFE + 34, address_y + 24), "АДРЕС НА КАБИНЕТА", font=font("sans_bold", 29), fill=GOLD)
+    draw_fitted(draw, (SAFE + 34, address_y + 70), "Самостоятелен кабинет в Amanicure Academy & Salon", "sans_bold", 38, 31, WIDTH - 2 * SAFE - 70, GREEN)
+    draw.text((SAFE + 34, address_y + 132), "София, ж.к. Младост 1А, ул. „Кръстю Раковски“ 510", font=font("sans", 33), fill=TEXT)
 
-    c.setFillColor(GREEN)
-    c.rect(0, 0, PAGE_W, Y0 + 8 * MM, stroke=0, fill=1)
-    centered(c, PAGE_W / 2, Y0 + 2.5 * MM, "ANNA KOZAK • ЕЛЕКТРОЕПИЛАЦИЯ", "Segoe-Bold", 6.4, white)
+    contact_y = 1780
+    rounded_card(draw, (SAFE, contact_y, WIDTH - SAFE, HEIGHT - SAFE), fill=panel_fill, radius=28)
+    draw.text((SAFE + 36, contact_y + 132), "Телефон за консултация и записване", font=font("sans_bold", 30), fill=GREEN)
+    draw.text((SAFE + 36, contact_y + 185), "0877 639 461", font=font("serif_bold", 62), fill=GREEN)
+    draw.line((SAFE + 36, contact_y + 277, 1200, contact_y + 277), fill=BORDER, width=3)
+    draw.text((SAFE + 36, contact_y + 312), "Онлайн запис в Studio24", font=font("sans_bold", 34), fill=GREEN)
+    draw.text((SAFE + 36, contact_y + 364), "elektroepil.com", font=font("sans", 34), fill=TEXT)
 
-    crop_marks(c)
-    c.showPage()
+    with Image.open(QR_IMAGE) as qr_source:
+        qr = qr_source.convert("RGB").resize((300, 300), Image.Resampling.NEAREST)
+    qr_x, qr_y = WIDTH - SAFE - 355, contact_y + 112
+    draw.rounded_rectangle((qr_x - 14, qr_y - 14, qr_x + 314, qr_y + 314), radius=18, fill=WHITE, outline=BORDER, width=3)
+    image.paste(qr, (qr_x, qr_y))
+    qr_label = font("sans_bold", 24)
+    draw.text((qr_x + 150, qr_y + 332), "Сканирайте за онлайн запис", font=qr_label, fill=GREEN, anchor="mt")
+
+    image.save(BACK_PNG, format="PNG", dpi=(DPI, DPI), optimize=True)
+    return image
+
+
+def build_pdf(front: Image.Image, back: Image.Image):
+    page_w, page_h = 148 * mm, 210 * mm
+    pdf = canvas.Canvas(str(OUTPUT_PDF), pagesize=(page_w, page_h), pageCompression=1)
+    pdf.setTitle("Anna Kozak | Двустранен флаер A5 | Версия 4")
+    pdf.setAuthor("ANNA KOZAK • ЕЛЕКТРОЕПИЛАЦИЯ")
+    for page in (front, back):
+        pdf.drawImage(ImageReader(page), 0, 0, width=page_w, height=page_h, preserveAspectRatio=False, mask="auto")
+        pdf.showPage()
+    pdf.save()
 
 
 def main():
-    for asset in (QR_IMAGE, LOGO_IMAGE, PORTRAIT_IMAGE):
-        if not asset.is_file():
-            raise FileNotFoundError(f"Не е намерен необходим файл: {asset}")
+    required = (BACKGROUND_PHOTO, QR_IMAGE, *FONTS.values())
+    missing = [str(path) for path in required if not path.is_file()]
+    if missing:
+        raise FileNotFoundError("Missing flyer resources:\n" + "\n".join(missing))
 
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    c = canvas.Canvas(str(OUT), pagesize=(PAGE_W, PAGE_H), pageCompression=1)
-    c.setTitle("Анна Козак | Двустранен рекламен флаер A5")
-    c.setAuthor("Анна Козак • Електроепилация")
-    draw_front(c, X0 + 9 * MM, X0 + TRIM_W - 9 * MM)
-    draw_back(c, X0 + 9 * MM, X0 + TRIM_W - 9 * MM)
-    c.save()
-    print(OUT)
+    front = make_front()
+    back = make_back()
+    build_pdf(front, back)
+    print(f"Created: {FRONT_PNG}")
+    print(f"Created: {BACK_PNG}")
+    print(f"Created: {OUTPUT_PDF}")
 
 
 if __name__ == "__main__":
