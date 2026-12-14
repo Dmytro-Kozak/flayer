@@ -162,7 +162,7 @@ def make_front():
     draw.line((divider_x, promo_y + 38, divider_x, promo_y + promo_h - 38), fill=GOLD, width=2)
     draw.text((divider_x + 42, promo_y + 34), "КОЛЕДНО НАМАЛЕНИЕ", font=font("sans_bold", 32), fill=PALE_GOLD)
     draw.text((divider_x + 42, promo_y + 93), "на всички процедури", font=font("sans_bold", 41), fill=CREAM)
-    draw.text((divider_x + 42, promo_y + 150), "до 31 януари", font=font("sans", 36), fill=PALE_GOLD)
+    draw.text((divider_x + 42, promo_y + 150), "до 30 декември", font=font("sans", 36), fill=PALE_GOLD)
 
     # Four benefit cards with clear title-to-explanation hierarchy.
     col_gap, row_gap = 28, 30
@@ -197,7 +197,7 @@ def make_front():
     # One quiet footer line; all booking and contact details remain on the reverse.
     footer_y = start_y + 2 * card_h + row_gap + 70
     draw.line((SAFE + 240, footer_y - 22, WIDTH - SAFE - 240, footer_y - 22), fill=BORDER, width=2)
-    footer = "Отстъпката важи от редовните цени • Ценоразпис и онлайн запис на гърба →"
+    footer = "Отстъпката важи от редовните цени • Ценоразпис на гърба →"
     draw_fitted(draw, (WIDTH // 2, footer_y), footer, "sans", 31, 24, WIDTH - 2 * SAFE, GREEN, anchor="mt")
     image.save(FRONT_PNG, format="PNG", dpi=(DPI, DPI), optimize=True)
     return image
@@ -238,7 +238,7 @@ def make_back():
     )
     draw.text((SAFE + 40, 478), "Минимална продължителност — 15 минути.", font=font("sans", 35), fill=TEXT)
     draw.rounded_rectangle((SAFE + 34, 548, WIDTH - SAFE - 34, 625), radius=22, fill=GREEN)
-    draw.text((SAFE + 58, 564), "КОЛЕДНА ОТСТЪПКА  −20%  ДО 31 ЯНУАРИ", font=font("sans_bold", 35), fill=WHITE)
+    draw.text((SAFE + 58, 564), "КОЛЕДНА ОТСТЪПКА  −20%  ДО 30 ДЕКЕМВРИ", font=font("sans_bold", 35), fill=WHITE)
 
     # Price list: consistent row heights and a right-aligned price column.
     table_left, table_right = SAFE, WIDTH - SAFE
