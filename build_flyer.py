@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 from reportlab.lib.units import mm
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
@@ -12,17 +12,18 @@ OUTPUT_PDF = ROOT / "hanna_kozak_flyer_A5_print_4.pdf"
 FRONT_PNG = ROOT / "side1_front.png"
 BACK_PNG = ROOT / "side2_back.png"
 BACKGROUND_PHOTO = ASSETS / "content_4cd57e_extra.jpg"
-QR_IMAGE = ASSETS / "booking_qr.png"
+INSTAGRAM_QR_IMAGE = ASSETS / "instagram_qr.png"
+LOGO_IMAGE = ASSETS / "ak_monogram.png"
 
 # A5 portrait at 300 dpi (rounded to whole pixels).
 WIDTH, HEIGHT, DPI = 1748, 2480, 300
 SAFE = 82  # 6.95 mm from each trim edge.
 
 CREAM = "#F7F4EC"
-GREEN = "#0C2B22"
-GREEN_LIGHT = "#214238"
-GOLD = "#C5A059"
-TEXT = "#1A1A1A"
+GREEN = "#0F2A20"
+GREEN_LIGHT = "#18392C"
+GOLD = "#C8A96E"
+TEXT = "#1B2420"
 MUTED = "#665F56"
 WHITE = "#FFFEFB"
 PALE_GOLD = "#E8DCC5"
@@ -71,13 +72,21 @@ def wrap_text(draw, value, typeface, max_width):
     return lines
 
 
-def draw_brand(draw, dark=True):
+def draw_centered_tracking(draw, center_x, y, value, typeface, fill, spacing=3):
+    widths = [draw.textlength(char, font=typeface) for char in value]
+    total_width = sum(widths) + spacing * max(0, len(value) - 1)
+    x = center_x - total_width / 2
+    for char, char_width in zip(value, widths):
+        draw.text((round(x), y), char, font=typeface, fill=fill)
+        x += char_width + spacing
+
+
+def draw_brand(draw, image, dark=True):
     fg = WHITE if dark else GREEN
     secondary = PALE_GOLD if dark else MUTED
-    cx, cy, radius = SAFE + 73, 142, 65
-    draw.ellipse((cx - radius, cy - radius, cx + radius, cy + radius), outline=GOLD, width=4)
-    monogram = font("serif_italic", 68)
-    draw.text((cx, cy + 2), "AK", font=monogram, fill=WHITE if dark else GREEN, anchor="mm")
+    with Image.open(LOGO_IMAGE) as source:
+        logo = source.convert("RGBA").resize((146, 146), Image.Resampling.LANCZOS)
+    image.paste(logo, (SAFE, 69), logo)
     draw.text((SAFE + 184, 86), "ANNA KOZAK", font=font("serif_bold", 54), fill=fg)
     draw.text((SAFE + 186, 166), "ЕЛЕКТРОЕПИЛАЦИЯ", font=font("sans_bold", 30), fill=secondary)
 
@@ -86,59 +95,110 @@ def make_front():
     image = Image.new("RGB", (WIDTH, HEIGHT), CREAM)
     draw = ImageDraw.Draw(image)
 
-    # Deep green brand header.
-    draw.rectangle((0, 0, WIDTH, 292), fill=GREEN)
-    draw_brand(draw, dark=True)
+    # Editorial hero with a soft emerald glow and a double champagne frame.
+    hero_h = round(HEIGHT * 0.45)
+    hero_base = Image.new("RGBA", (WIDTH, hero_h), GREEN)
+    glow_mask = Image.new("L", (WIDTH, hero_h), 0)
+    ImageDraw.Draw(glow_mask).ellipse((250, -360, WIDTH - 100, hero_h + 160), fill=82)
+    glow_mask = glow_mask.filter(ImageFilter.GaussianBlur(145))
+    glow = Image.new("RGBA", (WIDTH, hero_h), (60, 83, 53, 0))
+    glow.putalpha(glow_mask)
+    image.paste(Image.alpha_composite(hero_base, glow).convert("RGB"), (0, 0))
+    draw = ImageDraw.Draw(image)
+    draw.rounded_rectangle(
+        (SAFE, 34, WIDTH - SAFE, hero_h - 24),
+        radius=34,
+        outline=GOLD,
+        width=3,
+    )
+    draw.rounded_rectangle(
+        (SAFE + 12, 46, WIDTH - SAFE - 12, hero_h - 36),
+        radius=27,
+        outline="#A98249",
+        width=1,
+    )
 
-    # A calm editorial headline with one supporting emotional line.
-    draw.text((SAFE, 365), "Гладка кожа", font=font("serif_bold", 112), fill=GREEN)
-    draw.text((SAFE, 490), "завинаги", font=font("serif_italic", 122), fill=GOLD)
-    draw.rounded_rectangle((SAFE, 652, SAFE + 126, 660), radius=4, fill=GOLD)
-    draw.text((SAFE, 690), "Повече свобода всеки ден.", font=font("serif_bold", 47), fill=GREEN)
+    logo_size = 138
+    with Image.open(LOGO_IMAGE) as source:
+        logo = source.convert("RGBA").resize((logo_size, logo_size), Image.Resampling.LANCZOS)
+    image.paste(logo, ((WIDTH - logo_size) // 2, 75), logo)
+    draw = ImageDraw.Draw(image)
+    draw.text((WIDTH // 2, 235), "ANNA KOZAK", font=font("serif_bold", 49), fill=CREAM, anchor="mt")
+    draw_centered_tracking(
+        draw,
+        WIDTH // 2,
+        302,
+        "ЕЛЕКТРОЕПИЛАЦИЯ • СОФИЯ",
+        font("sans_bold", 26),
+        PALE_GOLD,
+        spacing=3,
+    )
 
-    # Offer panel: show the amount first and clarify the price basis.
-    promo = (SAFE, 805, WIDTH - SAFE, 1060)
-    draw.rounded_rectangle(promo, radius=34, fill=GREEN_LIGHT, outline=GOLD, width=5)
-    draw.text((SAFE + 42, 818), "КОЛЕДНО НАМАЛЕНИЕ", font=font("sans_bold", 34), fill=PALE_GOLD)
-    draw.text((SAFE + 42, 866), "−20%", font=font("serif_bold", 112), fill=WHITE)
-    draw.text((SAFE + 495, 878), "на процедури", font=font("sans_bold", 48), fill=WHITE)
-    draw.text((SAFE + 495, 940), "до 31 януари", font=font("sans", 42), fill=PALE_GOLD)
+    draw.text((WIDTH // 2, 410), "Гладка кожа", font=font("serif_bold", 111), fill=CREAM, anchor="mt")
+    draw.text((WIDTH // 2, 535), "завинаги.", font=font("serif_italic", 116), fill=CREAM, anchor="mt")
+    draw_centered_tracking(
+        draw,
+        WIDTH // 2,
+        720,
+        "Без бръснене. Без враснали косми. Без компромиси.",
+        font("sans", 37),
+        PALE_GOLD,
+        spacing=0,
+    )
 
-    # Four concise benefit cards, arranged in an even 2 × 2 grid.
-    col_gap, row_gap = 30, 28
+    # The premium voucher straddles the transition from emerald to cream.
+    promo_y = hero_h - 78
+    promo_h = 226
+    promo = (SAFE, promo_y, WIDTH - SAFE, promo_y + promo_h)
+    draw.rounded_rectangle(promo, radius=30, fill=GREEN_LIGHT, outline=GOLD, width=5)
+    draw.rounded_rectangle(
+        (promo[0] + 9, promo[1] + 9, promo[2] - 9, promo[3] - 9),
+        radius=24,
+        outline="#A98249",
+        width=1,
+    )
+    draw.text((promo[0] + 46, promo_y + 42), "−20%", font=font("serif_bold", 104), fill=CREAM)
+    divider_x = promo[0] + 420
+    draw.line((divider_x, promo_y + 38, divider_x, promo_y + promo_h - 38), fill=GOLD, width=2)
+    draw.text((divider_x + 42, promo_y + 34), "КОЛЕДНО НАМАЛЕНИЕ", font=font("sans_bold", 32), fill=PALE_GOLD)
+    draw.text((divider_x + 42, promo_y + 93), "на всички процедури", font=font("sans_bold", 41), fill=CREAM)
+    draw.text((divider_x + 42, promo_y + 150), "до 31 януари", font=font("sans", 36), fill=PALE_GOLD)
+
+    # Four benefit cards with clear title-to-explanation hierarchy.
+    col_gap, row_gap = 28, 30
     card_w = (WIDTH - 2 * SAFE - col_gap) // 2
-    card_h = 274
-    start_y = 1140
+    card_h = 366
+    start_y = promo_y + promo_h + 50
     benefits = [
-        "Трайно третиране на космения фоликул",
-        "Подходяща за всеки цвят косъм: светли, тънки и сиви",
-        "Медицинска стерилност и еднократни стерилни сонди",
-        "Безплатна първоначална консултация",
+        ("Завинаги (FDA)", "Електроепилацията е методът, признат от FDA за трайно обезкосмяване."),
+        ("Всеки цвят косъм", "Работи и при светли, руси, сиви и тънки косми."),
+        ("Пълна стерилност", "Еднократни стерилни сонди и медицински стандарт."),
+        ("Безплатна консултация", "Индивидуален план и тест за чувствителност."),
     ]
-    for index, value in enumerate(benefits):
+    for index, (title, description) in enumerate(benefits):
         row, col = divmod(index, 2)
         x = SAFE + col * (card_w + col_gap)
         y = start_y + row * (card_h + row_gap)
-        rounded_card(draw, (x, y, x + card_w, y + card_h), fill=WHITE, radius=28)
-        draw.ellipse((x + 30, y + 34, x + 72, y + 76), fill=PALE_GOLD)
-        draw.ellipse((x + 45, y + 49, x + 57, y + 61), fill=GOLD)
-        body = font("sans_bold", 39)
-        lines = wrap_text(draw, value, body, card_w - 130)
-        if len(lines) > 3:
-            body = font("sans_bold", 35)
-            lines = wrap_text(draw, value, body, card_w - 130)
-        line_height = 55
-        y_text = y + (card_h - len(lines) * line_height) // 2
-        for line in lines:
-            draw.text((x + 96, y_text), line, font=body, fill=GREEN)
-            y_text += line_height
+        rounded_card(draw, (x, y, x + card_w, y + card_h), fill=WHITE, outline=PALE_GOLD, radius=25, width=2)
+        draw.rounded_rectangle((x + 26, y + 34, x + 34, y + card_h - 34), radius=4, fill=GOLD)
+        draw.text((x + 58, y + 46), f"0{index + 1}", font=font("serif_italic", 38), fill=GOLD)
+        title_font = font("serif_bold", 40)
+        draw.text((x + 58, y + 104), title, font=title_font, fill=GREEN)
+        body_font = font("sans", 32)
+        body_lines = wrap_text(draw, description, body_font, card_w - 116)
+        if len(body_lines) > 3:
+            body_font = font("sans", 29)
+            body_lines = wrap_text(draw, description, body_font, card_w - 116)
+        body_y = y + 174
+        for line in body_lines:
+            draw.text((x + 58, body_y), line, font=body_font, fill=TEXT)
+            body_y += 44
 
-    # Keep only the discount note and a clear turn-over cue on the front.
-    draw.line((SAFE + 260, 1990, WIDTH - SAFE - 260, 1990), fill=BORDER, width=3)
-    note = font("sans_bold", 37)
-    cue = font("sans", 35)
-    draw.text((WIDTH // 2, 2034), "Отстъпката важи от редовните цени", font=note, fill=GOLD, anchor="mt")
-    draw.text((WIDTH // 2, 2100), "Ценоразпис и записване — на гърба →", font=cue, fill=GREEN, anchor="mt")
+    # One quiet footer line; all booking and contact details remain on the reverse.
+    footer_y = start_y + 2 * card_h + row_gap + 70
+    draw.line((SAFE + 240, footer_y - 22, WIDTH - SAFE - 240, footer_y - 22), fill=BORDER, width=2)
+    footer = "Отстъпката важи от редовните цени • Ценоразпис и онлайн запис на гърба →"
+    draw_fitted(draw, (WIDTH // 2, footer_y), footer, "sans", 31, 24, WIDTH - 2 * SAFE, GREEN, anchor="mt")
     image.save(FRONT_PNG, format="PNG", dpi=(DPI, DPI), optimize=True)
     return image
 
@@ -164,7 +224,7 @@ def make_back():
     draw = ImageDraw.Draw(image, "RGBA")
     draw.rectangle((0, 0, WIDTH, 260), fill=GREEN)
     # Draw the monogram and wordmark directly on the same side.
-    draw_brand(ImageDraw.Draw(image), dark=True)
+    draw_brand(ImageDraw.Draw(image), image, dark=True)
 
     # Opaque cream reading panels preserve contrast over the faded photo.
     panel_fill = (247, 244, 236, 238)
@@ -235,18 +295,29 @@ def make_back():
     contact_y = 1780
     rounded_card(draw, (SAFE, contact_y, WIDTH - SAFE, HEIGHT - SAFE), fill=panel_fill, radius=28)
     draw.text((SAFE + 36, contact_y + 132), "Телефон за консултация и записване", font=font("sans_bold", 30), fill=GREEN)
-    draw.text((SAFE + 36, contact_y + 185), "0877 639 461", font=font("serif_bold", 62), fill=GREEN)
+    draw.text((SAFE + 36, contact_y + 185), "0877 639 451", font=font("serif_bold", 62), fill=GREEN)
     draw.line((SAFE + 36, contact_y + 277, 1200, contact_y + 277), fill=BORDER, width=3)
-    draw.text((SAFE + 36, contact_y + 312), "Онлайн запис в Studio24", font=font("sans_bold", 34), fill=GREEN)
-    draw.text((SAFE + 36, contact_y + 364), "elektroepil.com", font=font("sans", 34), fill=TEXT)
+    draw.text((SAFE + 36, contact_y + 312), "Последвайте ни в Instagram", font=font("sans_bold", 34), fill=GREEN)
+    draw.text((SAFE + 36, contact_y + 364), "@elektro_epil.anna", font=font("sans_bold", 34), fill=TEXT)
+    draw.text((SAFE + 36, contact_y + 414), "elektroepil.com", font=font("sans", 29), fill=MUTED)
 
-    with Image.open(QR_IMAGE) as qr_source:
-        qr = qr_source.convert("RGB").resize((300, 300), Image.Resampling.NEAREST)
-    qr_x, qr_y = WIDTH - SAFE - 355, contact_y + 112
-    draw.rounded_rectangle((qr_x - 14, qr_y - 14, qr_x + 314, qr_y + 314), radius=18, fill=WHITE, outline=BORDER, width=3)
+    qr_size = 330
+    with Image.open(INSTAGRAM_QR_IMAGE) as qr_source:
+        qr = qr_source.convert("RGB").resize((qr_size, qr_size), Image.Resampling.LANCZOS)
+    qr_x, qr_y = WIDTH - SAFE - 385, contact_y + 112
+    draw.rounded_rectangle((qr_x - 14, qr_y - 14, qr_x + qr_size + 14, qr_y + qr_size + 14), radius=18, fill=WHITE, outline=BORDER, width=3)
     image.paste(qr, (qr_x, qr_y))
-    qr_label = font("sans_bold", 24)
-    draw.text((qr_x + 150, qr_y + 332), "Сканирайте за онлайн запис", font=qr_label, fill=GREEN, anchor="mt")
+    draw_fitted(
+        draw,
+        (qr_x + qr_size // 2, qr_y + qr_size + 34),
+        "Сканирайте, за да отворите профила",
+        "sans_bold",
+        25,
+        20,
+        qr_size + 55,
+        GREEN,
+        anchor="mt",
+    )
 
     image.save(BACK_PNG, format="PNG", dpi=(DPI, DPI), optimize=True)
     return image
@@ -264,7 +335,7 @@ def build_pdf(front: Image.Image, back: Image.Image):
 
 
 def main():
-    required = (BACKGROUND_PHOTO, QR_IMAGE, *FONTS.values())
+    required = (BACKGROUND_PHOTO, INSTAGRAM_QR_IMAGE, LOGO_IMAGE, *FONTS.values())
     missing = [str(path) for path in required if not path.is_file()]
     if missing:
         raise FileNotFoundError("Missing flyer resources:\n" + "\n".join(missing))

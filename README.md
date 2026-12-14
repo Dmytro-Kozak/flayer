@@ -6,7 +6,7 @@
 - `side2_back.png` — гръб с избледняло фоново фото, ценоразпис, адрес, телефон и QR код, 1748 × 2480 px, 300 DPI.
 - `hanna_kozak_flyer_A5_print_4.pdf` — двустраничен PDF във формат A5.
 
-Необходимите изображения са в `assets/`: снимката от процедурата `content_4cd57e_extra.jpg` и QR кодът `booking_qr.png`. Скриптът използва Georgia и Segoe UI от `C:\Windows\Fonts`.
+Необходимите изображения са в `assets/`: снимката от процедурата `content_4cd57e_extra.jpg`, QR кодът за Instagram `instagram_qr.png` (изрязан от `instagram_qr_source.jpg`) и монограмата `ak_monogram.png`. Скриптът използва Georgia и Segoe UI от `C:\Windows\Fonts`.
 
 ## Генериране в Windows
 
